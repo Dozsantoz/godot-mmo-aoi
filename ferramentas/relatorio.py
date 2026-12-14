@@ -46,6 +46,12 @@ def carregar():
     return tabela
 
 
+def br(v, casas=1):
+    """Número no formato brasileiro: 12.345,6"""
+    t = f"{v:,.{casas}f}"
+    return t.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 def markdown(tabela):
     base = tabela[0]
     linhas = [
@@ -54,16 +60,16 @@ def markdown(tabela):
     ]
     for t in tabela:
         linhas.append(
-            f"| {t['etapa']} | {DESCRICAO.get(t['etapa'], '')} | {t['tick_p50_ms']:.1f} / {t['tick_p99_ms']:.1f} | "
-            f"{t['ticks_por_s']:.1f} | {t['kbit_s_por_cliente']:,.1f} | {t['msgs_s']:,.0f} | "
-            f"{t['visiveis_por_cliente']:.0f} | {t['carga_pct']:.0f}% |".replace(",", "X").replace(".", ",").replace("X", ".")
+            f"| {t['etapa']} | {DESCRICAO.get(t['etapa'], '')} | {br(t['tick_p50_ms'])} / {br(t['tick_p99_ms'])} | "
+            f"{br(t['ticks_por_s'])} | {br(t['kbit_s_por_cliente'])} | {br(t['msgs_s'], 0)} | "
+            f"{br(t['visiveis_por_cliente'], 0)} | {br(t['carga_pct'], 0)}% |"
         )
     ult = tabela[-1]
     linhas.append("")
     linhas.append(
-        f"Do ingênuo ao otimizado: banda por cliente **{base['kbit_s_por_cliente'] / max(ult['kbit_s_por_cliente'], 1e-9):,.0f}x menor**, "
-        f"mensagens por segundo **{base['msgs_s'] / max(ult['msgs_s'], 1e-9):,.0f}x menos**, "
-        f"tick p99 de **{base['tick_p99_ms']:.1f} ms** para **{ult['tick_p99_ms']:.1f} ms**.".replace(",", ".")
+        f"Do ingênuo ao otimizado: banda por cliente **{br(base['kbit_s_por_cliente'] / max(ult['kbit_s_por_cliente'], 1e-9), 0)}x menor**, "
+        f"mensagens por segundo **{br(base['msgs_s'] / max(ult['msgs_s'], 1e-9), 0)}x menos**, "
+        f"tick p99 de **{br(base['tick_p99_ms'])} ms** para **{br(ult['tick_p99_ms'])} ms**."
     )
     return "\n".join(linhas)
 
