@@ -88,9 +88,9 @@ def grafico(tabela, destino):
         return
     nomes = [t["etapa"] for t in tabela]
     fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.5))
-    a.bar(nomes, [t["kbit_s_por_cliente"] for t in tabela], color="#3b82f6")
+    a.bar(nomes, [t["bytes_por_tick_cliente"] for t in tabela], color="#3b82f6")
     a.set_yscale("log")
-    a.set_title("Banda por cliente (kbit/s, escala log)")
+    a.set_title("Bytes por cliente por tick (escala log)")
     b.bar(nomes, [t["tick_p99_ms"] for t in tabela], color="#f59e0b")
     b.axhline(50, color="#ef4444", linestyle="--", linewidth=1, label="orçamento do tick a 20 Hz (50 ms)")
     b.set_yscale("log")
