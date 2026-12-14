@@ -9,6 +9,9 @@
 ##   --aoi=0|1            área de interesse por grade espacial (raio --raio)
 ##   --freq=0|1           frequência de atualização por distância (perto: todo tick; médio: 1/2; longe: 1/4)
 ##   --delta=0|1          só envia entidade que mudou desde o último envio àquele cliente (+ lista de saídas)
+##   --canal=0|1          AOI por canal de célula: o conjunto visível, o delta e a serialização são feitos
+##                        UMA vez por célula ocupada e o mesmo pacote vai para todos os clientes dela;
+##                        quem muda de célula recebe um Retrato. Exige --aoi=1 (use --celula ~ raio/2).
 ##
 ## Métricas por segundo vão para --csv e o resumo da janela medida para <csv>.json.
 extends SceneTree
@@ -32,6 +35,7 @@ var cfg := {
 	"aoi": true,
 	"freq": true,
 	"delta": true,
+	"canal": false,
 	"duracao": 45.0,
 	"aquecimento": 10.0,
 	"fps": 250,
@@ -51,6 +55,8 @@ var ativos := PackedInt32Array()
 var proximo_id := 0
 
 var grade
+var vizinhanca: Array = []  # deslocamentos de célula cobertos pelo raio (modo canal)
+var canais: Dictionary = {}  # Vector2i -> {"conhecidos": {}, "ultimo_tick": int}
 var tick := 0
 var inicio_us := 0
 var proximo_tick_us := 0
@@ -92,6 +98,11 @@ func _initialize() -> void:
 				cfg[k] = kv[1]
 	Engine.max_fps = cfg.fps
 	grade = Grade.new(cfg.celula)
+	var r := int(ceil(cfg.raio / cfg.celula))
+	for ox in range(-r, r + 1):
+		for oy in range(-r, r + 1):
+			if (ox * ox + oy * oy) * cfg.celula * cfg.celula <= cfg.raio * cfg.raio:
+				vizinhanca.append(Vector2i(ox, oy))
 	passo_us = int(1_000_000 / cfg.tick_hz)
 	var erro := tcp.listen(cfg.porta, cfg.bind)
 	if erro != OK:
@@ -166,7 +177,7 @@ func _novo_jogador(ws: WebSocketPeer) -> void:
 	vx[id] = 0.0
 	vy[id] = 0.0
 	ativos.append(id)
-	clientes.append({"ws": ws, "id": id, "conhecidos": {}})
+	clientes.append({"ws": ws, "id": id, "conhecidos": {}, "celula": null})
 	ws.put_packet(Proto.boas_vindas(id))
 
 
@@ -225,8 +236,11 @@ func _executar_tick() -> void:
 	else:
 		if cfg.aoi:
 			grade.reconstruir(ativos, px, py)
-		for c in clientes:
-			_enviar_para(c)
+		if cfg.aoi and cfg.canal:
+			_enviar_por_canal()
+		else:
+			for c in clientes:
+				_enviar_para(c)
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0
 	seg_ticks.append(ms)
 	if _medindo():
@@ -249,6 +263,79 @@ func _enviar_difusao() -> void:
 	if _medindo():
 		jan_visiveis += ativos.size() * clientes.size()
 		jan_amostras_vis += clientes.size()
+
+
+## AOI por canal de célula: em vez de N consultas e N serializações por tick
+## (uma por cliente), faz uma por célula ocupada. Com 300 jogadores em 36 células
+## isso troca ~300 consultas por ~36. A distância usada na frequência é a do
+## centro da célula, e o conjunto visível é o disco de células dentro do raio.
+func _enviar_por_canal() -> void:
+	var tam: float = cfg.celula
+	var por_celula: Dictionary = {}
+	for c in clientes:
+		var cel := Vector2i(int(px[c.id] / tam), int(py[c.id] / tam))
+		var lista = por_celula.get(cel)
+		if lista == null:
+			por_celula[cel] = [c]
+		else:
+			lista.append(c)
+	for cel in por_celula:
+		var ch = canais.get(cel)
+		if ch == null:
+			ch = {"conhecidos": {}, "ultimo_tick": -1}
+			canais[cel] = ch
+		var conhecidos: Dictionary = ch.conhecidos
+		if ch.ultimo_tick != tick - 1:
+			conhecidos.clear()  # canal ficou vazio: recomeça do zero
+		ch.ultimo_tick = tick
+		var visiveis := PackedInt32Array()
+		for off in vizinhanca:
+			var l = grade.celulas.get(cel + off)
+			if l != null:
+				visiveis.append_array(PackedInt32Array(l))
+		var cx: float = (cel.x + 0.5) * tam
+		var cy: float = (cel.y + 0.5) * tam
+		var membros := {}
+		var atualizar := PackedInt32Array()
+		for o in visiveis:
+			membros[o] = true
+			var conhecido := conhecidos.has(o)
+			if cfg.freq and conhecido:
+				var ddx: float = px[o] - cx
+				var ddy: float = py[o] - cy
+				var d2: float = ddx * ddx + ddy * ddy
+				var k := 1 if d2 < PERTO * PERTO else (2 if d2 < MEDIO * MEDIO else 4)
+				if (tick + o) % k != 0:
+					continue
+			if cfg.delta:
+				var q := (Proto.quantizar(px[o]) << 16) | (Proto.quantizar(py[o]) & 0xFFFF)
+				if conhecidos.get(o, -1) == q:
+					continue
+				conhecidos[o] = q
+			else:
+				conhecidos[o] = 0
+			atualizar.append(o)
+		var removidos := PackedInt32Array()
+		for o in conhecidos.keys():
+			if not membros.has(o):
+				removidos.append(o)
+		for o in removidos:
+			conhecidos.erase(o)
+		var pacote = null
+		if not atualizar.is_empty() or not removidos.is_empty():
+			pacote = _serializar(atualizar, removidos)
+		var retrato = null
+		for c in por_celula[cel]:
+			if c.celula != cel:
+				c.celula = cel
+				if retrato == null:
+					retrato = Proto.estado_bin(tick, visiveis, px, py, PackedInt32Array(), Proto.TIPO_RETRATO)
+				_enviar(c.ws, retrato)
+			elif pacote != null:
+				_enviar(c.ws, pacote)
+		if _medindo():
+			jan_visiveis += visiveis.size() * por_celula[cel].size()
+			jan_amostras_vis += por_celula[cel].size()
 
 
 func _enviar_para(c: Dictionary) -> void:
