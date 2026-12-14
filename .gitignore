@@ -1,4 +1,4 @@
 .godot/
 *.import
 __pycache__/
-resultados/brutos/
+resultados/brutos/**/*.log

@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Lê resultados/brutos/r*/<etapa>.csv.json e gera a tabela antes/depois e o gráfico.
+
+Para cada etapa usa a MEDIANA entre as rodadas. Saídas:
+  resultados/RESULTADOS.md   tabela em markdown
+  resultados/resumo.csv      mesma tabela em CSV
+  resultados/grafico.png     banda por cliente e tick p99 por etapa (precisa de matplotlib)
+"""
+import csv
+import glob
+import json
+import os
+import statistics
+import sys
+
+RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "resultados")
+BRUTOS = os.path.join(RAIZ, "brutos")
+
+DESCRICAO = {
+    "1-ingenuo": "JSON, 1 mensagem por entidade, todos para todos",
+    "2-lote": "+ 1 mensagem por cliente por tick",
+    "3-binario": "+ binário quantizado (6 B/entidade)",
+    "4-aoi": "+ área de interesse (grade, raio 50 m)",
+    "5-freq-distancia": "+ frequência por distância",
+    "6-delta": "+ só o que mudou (delta) = otimizado",
+}
+CAMPOS = ["tick_p50_ms", "tick_p99_ms", "ticks_por_s", "kbit_s_por_cliente", "msgs_s",
+          "visiveis_por_cliente", "carga_pct", "jogadores", "falhas_envio"]
+
+
+def carregar():
+    etapas = {}
+    for arq in sorted(glob.glob(os.path.join(BRUTOS, "r*", "*.csv.json"))):
+        with open(arq) as f:
+            d = json.load(f)
+        etapas.setdefault(d["rotulo"], []).append(d)
+    if not etapas:
+        sys.exit("nenhum resumo em " + BRUTOS)
+    tabela = []
+    for rotulo in sorted(etapas):
+        runs = etapas[rotulo]
+        linha = {"etapa": rotulo, "rodadas": len(runs)}
+        for c in CAMPOS:
+            linha[c] = statistics.median(r[c] for r in runs)
+        tabela.append(linha)
+    return tabela
+
+
+def markdown(tabela):
+    base = tabela[0]
+    linhas = [
+        "| Etapa | O que liga | Tick p50 / p99 (ms) | Ticks/s reais (meta 20) | Banda por cliente (kbit/s) | Mensagens/s (servidor) | Entidades visíveis por cliente | CPU do servidor (% de 1 núcleo) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for t in tabela:
+        linhas.append(
+            f"| {t['etapa']} | {DESCRICAO.get(t['etapa'], '')} | {t['tick_p50_ms']:.1f} / {t['tick_p99_ms']:.1f} | "
+            f"{t['ticks_por_s']:.1f} | {t['kbit_s_por_cliente']:,.1f} | {t['msgs_s']:,.0f} | "
+            f"{t['visiveis_por_cliente']:.0f} | {t['carga_pct']:.0f}% |".replace(",", "X").replace(".", ",").replace("X", ".")
+        )
+    ult = tabela[-1]
+    linhas.append("")
+    linhas.append(
+        f"Do ingênuo ao otimizado: banda por cliente **{base['kbit_s_por_cliente'] / max(ult['kbit_s_por_cliente'], 1e-9):,.0f}x menor**, "
+        f"mensagens por segundo **{base['msgs_s'] / max(ult['msgs_s'], 1e-9):,.0f}x menos**, "
+        f"tick p99 de **{base['tick_p99_ms']:.1f} ms** para **{ult['tick_p99_ms']:.1f} ms**.".replace(",", ".")
+    )
+    return "\n".join(linhas)
+
+
+def grafico(tabela, destino):
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib ausente: gráfico não gerado")
+        return
+    nomes = [t["etapa"] for t in tabela]
+    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.5))
+    a.bar(nomes, [t["kbit_s_por_cliente"] for t in tabela], color="#3b82f6")
+    a.set_yscale("log")
+    a.set_title("Banda por cliente (kbit/s, escala log)")
+    b.bar(nomes, [t["tick_p99_ms"] for t in tabela], color="#f59e0b")
+    b.axhline(50, color="#ef4444", linestyle="--", linewidth=1, label="orçamento do tick a 20 Hz (50 ms)")
+    b.set_yscale("log")
+    b.set_title("Duração do tick, p99 (ms, escala log)")
+    b.legend(loc="upper right")
+    for ax in (a, b):
+        ax.tick_params(axis="x", rotation=30)
+        ax.grid(axis="y", alpha=0.3)
+    jogadores = int(round(tabela[0]["jogadores"]))
+    fig.suptitle(f"{jogadores} jogadores na mesma praça de 150 x 150 m: uma otimização por vez")
+    fig.tight_layout()
+    fig.savefig(destino, dpi=120)
+    print("gráfico:", destino)
+
+
+def main():
+    tabela = carregar()
+    with open(os.path.join(RAIZ, "resumo.csv"), "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["etapa", "rodadas"] + CAMPOS)
+        w.writeheader()
+        w.writerows(tabela)
+    maquina = ""
+    arq_maquina = os.path.join(BRUTOS, "maquina.txt")
+    if os.path.exists(arq_maquina):
+        maquina = open(arq_maquina).read().strip()
+    md = markdown(tabela)
+    with open(os.path.join(RAIZ, "RESULTADOS.md"), "w") as f:
+        f.write("# Resultados medidos\n\nMediana de %d rodada(s) por etapa, janela de medição depois do aquecimento.\n\n"
+                % tabela[0]["rodadas"])
+        f.write(md + "\n\n```\n" + maquina + "\n```\n")
+    print(md)
+    grafico(tabela, os.path.join(RAIZ, "grafico.png"))
+
+
+if __name__ == "__main__":
+    main()
