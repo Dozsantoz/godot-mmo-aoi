@@ -4,6 +4,8 @@
 ##   Boas-vindas   S->C  u8 tipo=0 | u16 id_do_jogador
 ##   Estado        S->C  u8 tipo=1 | u32 tick | u16 n | n x (u16 id, s16 x, s16 y) | u16 m | m x u16 id_removido
 ##   Entrada       C->S  u8 tipo=2 | s8 dir_x | s8 dir_y      (direção * 127)
+##   Retrato       S->C  u8 tipo=3 | (mesmo layout do Estado) — conjunto visível completo:
+##                       o cliente troca tudo o que conhece por esta lista (usado ao mudar de célula)
 ##
 ## Posições quantizadas em decímetros (s16 cobre +-3276,7 m): 6 bytes por
 ## entidade, contra ~25-35 bytes da mesma informação em JSON.
@@ -15,6 +17,7 @@ extends RefCounted
 const TIPO_BOAS_VINDAS := 0
 const TIPO_ESTADO := 1
 const TIPO_ENTRADA := 2
+const TIPO_RETRATO := 3
 
 const ESCALA := 10.0  # 1 unidade quantizada = 0,1 m
 
@@ -31,12 +34,12 @@ static func boas_vindas(id: int) -> PackedByteArray:
 	return b
 
 
-static func estado_bin(tick: int, ids: PackedInt32Array, px: PackedFloat32Array, py: PackedFloat32Array, removidos: PackedInt32Array) -> PackedByteArray:
+static func estado_bin(tick: int, ids: PackedInt32Array, px: PackedFloat32Array, py: PackedFloat32Array, removidos: PackedInt32Array, tipo: int = TIPO_ESTADO) -> PackedByteArray:
 	var n := ids.size()
 	var m := removidos.size()
 	var b := PackedByteArray()
 	b.resize(7 + n * 6 + 2 + m * 2)
-	b.encode_u8(0, TIPO_ESTADO)
+	b.encode_u8(0, tipo)
 	b.encode_u32(1, tick)
 	b.encode_u16(5, n)
 	var o := 7
