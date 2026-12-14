@@ -120,7 +120,7 @@ func _conferir(p: PackedByteArray, texto: bool) -> void:
 	match p.decode_u8(0):
 		Proto.TIPO_BOAS_VINDAS:
 			conferidos += 1 if p.size() == 3 else 0
-		Proto.TIPO_ESTADO:
+		Proto.TIPO_ESTADO, Proto.TIPO_RETRATO:
 			var n := p.decode_u16(5)
 			var m := p.decode_u16(7 + n * 6)
 			if p.size() == 7 + n * 6 + 2 + m * 2:
