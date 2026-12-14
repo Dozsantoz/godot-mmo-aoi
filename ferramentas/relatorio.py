@@ -22,7 +22,8 @@ DESCRICAO = {
     "3-binario": "+ binário quantizado (6 B/entidade)",
     "4-aoi": "+ área de interesse (grade, raio 50 m)",
     "5-freq-distancia": "+ frequência por distância",
-    "6-delta": "+ só o que mudou (delta) = otimizado",
+    "6-delta": "+ só o que mudou (delta)",
+    "7-canal-celula": "+ AOI por canal de célula (1 consulta e 1 serialização por célula)",
 }
 CAMPOS = ["tick_p50_ms", "tick_p99_ms", "ticks_por_s", "kbit_s_por_cliente", "msgs_s",
           "visiveis_por_cliente", "carga_pct", "jogadores", "falhas_envio"]
@@ -42,6 +43,8 @@ def carregar():
         linha = {"etapa": rotulo, "rodadas": len(runs)}
         for c in CAMPOS:
             linha[c] = statistics.median(r[c] for r in runs)
+        linha["bytes_por_tick_cliente"] = statistics.median(
+            r["bytes_s"] / max(r["ticks_por_s"], 1e-9) / max(r["jogadores"], 1) for r in runs)
         tabela.append(linha)
     return tabela
 
@@ -55,19 +58,20 @@ def br(v, casas=1):
 def markdown(tabela):
     base = tabela[0]
     linhas = [
-        "| Etapa | O que liga | Tick p50 / p99 (ms) | Ticks/s reais (meta 20) | Banda por cliente (kbit/s) | Mensagens/s (servidor) | Entidades visíveis por cliente | CPU do servidor (% de 1 núcleo) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|",
+        "| Etapa | O que liga | Tick p50 / p99 (ms) | Ticks/s reais (meta 20) | Bytes por cliente por tick | Banda por cliente (kbit/s) | Mensagens/s (servidor) | Entidades visíveis por cliente | CPU do servidor (% de 1 núcleo) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for t in tabela:
         linhas.append(
             f"| {t['etapa']} | {DESCRICAO.get(t['etapa'], '')} | {br(t['tick_p50_ms'])} / {br(t['tick_p99_ms'])} | "
-            f"{br(t['ticks_por_s'])} | {br(t['kbit_s_por_cliente'])} | {br(t['msgs_s'], 0)} | "
+            f"{br(t['ticks_por_s'])} | {br(t['bytes_por_tick_cliente'], 0)} | {br(t['kbit_s_por_cliente'])} | {br(t['msgs_s'], 0)} | "
             f"{br(t['visiveis_por_cliente'], 0)} | {br(t['carga_pct'], 0)}% |"
         )
     ult = tabela[-1]
     linhas.append("")
     linhas.append(
-        f"Do ingênuo ao otimizado: banda por cliente **{br(base['kbit_s_por_cliente'] / max(ult['kbit_s_por_cliente'], 1e-9), 0)}x menor**, "
+        f"Do ingênuo à última etapa: bytes por cliente por tick **{br(base['bytes_por_tick_cliente'] / max(ult['bytes_por_tick_cliente'], 1e-9), 0)}x menos**, "
+        f"banda por cliente **{br(base['kbit_s_por_cliente'] / max(ult['kbit_s_por_cliente'], 1e-9), 0)}x menor** (mesmo rodando {br(ult['ticks_por_s'], 0)} ticks/s contra {br(base['ticks_por_s'], 0)}), "
         f"mensagens por segundo **{br(base['msgs_s'] / max(ult['msgs_s'], 1e-9), 0)}x menos**, "
         f"tick p99 de **{br(base['tick_p99_ms'])} ms** para **{br(ult['tick_p99_ms'])} ms**."
     )
@@ -105,7 +109,7 @@ def grafico(tabela, destino):
 def main():
     tabela = carregar()
     with open(os.path.join(RAIZ, "resumo.csv"), "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["etapa", "rodadas"] + CAMPOS)
+        w = csv.DictWriter(f, fieldnames=["etapa", "rodadas"] + CAMPOS + ["bytes_por_tick_cliente"])
         w.writeheader()
         w.writerows(tabela)
     maquina = ""
