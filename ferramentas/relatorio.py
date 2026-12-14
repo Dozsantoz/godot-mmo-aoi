@@ -106,6 +106,48 @@ def grafico(tabela, destino):
     print("gráfico:", destino)
 
 
+def escala():
+    """Tabela e gráfico do teste de escala (resultados/brutos/escala), se existir."""
+    arqs = sorted(glob.glob(os.path.join(BRUTOS, "escala", "*.csv.json")))
+    if not arqs:
+        return ""
+    runs = []
+    for a in arqs:
+        with open(a) as f:
+            d = json.load(f)
+        modo, n = d["rotulo"].rsplit("-", 1)
+        d["modo"], d["n"] = modo, int(n)
+        runs.append(d)
+    runs.sort(key=lambda d: (d["modo"], d["n"]))
+    linhas = ["| Modo | Jogadores | Ticks/s reais (meta 20) | Tick p99 (ms) | Banda por cliente (kbit/s) | Entidades visíveis por cliente |",
+              "|---|---:|---:|---:|---:|---:|"]
+    for d in runs:
+        linhas.append(f"| {d['modo']} | {d['n']} | {br(d['ticks_por_s'])} | {br(d['tick_p99_ms'])} | "
+                      f"{br(d['kbit_s_por_cliente'])} | {br(d['visiveis_por_cliente'], 0)} |")
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.5))
+        for modo, cor in (("sem-aoi", "#ef4444"), ("canal", "#22c55e")):
+            xs = [d["n"] for d in runs if d["modo"] == modo]
+            a.plot(xs, [d["kbit_s_por_cliente"] for d in runs if d["modo"] == modo], "o-", color=cor, label=modo)
+            b.plot(xs, [d["tick_p99_ms"] for d in runs if d["modo"] == modo], "o-", color=cor, label=modo)
+        b.axhline(50, color="#6b7280", linestyle="--", linewidth=1, label="orçamento do tick (50 ms)")
+        a.set_title("Banda por cliente (kbit/s)")
+        b.set_title("Duração do tick, p99 (ms)")
+        for ax in (a, b):
+            ax.set_xlabel("jogadores na mesma praça")
+            ax.grid(alpha=0.3)
+            ax.legend()
+        fig.tight_layout()
+        fig.savefig(os.path.join(RAIZ, "escala.png"), dpi=120)
+        print("gráfico:", os.path.join(RAIZ, "escala.png"))
+    except ImportError:
+        pass
+    return "\n".join(linhas)
+
+
 def main():
     tabela = carregar()
     with open(os.path.join(RAIZ, "resumo.csv"), "w", newline="") as f:
@@ -121,6 +163,10 @@ def main():
         f.write("# Resultados medidos\n\nMediana de %d rodada(s) por etapa, janela de medição depois do aquecimento.\n\n"
                 % tabela[0]["rodadas"])
         f.write(md + "\n\n```\n" + maquina + "\n```\n")
+        tab_escala = escala()
+        if tab_escala:
+            f.write("\n## Escala (mesma praça, mais jogadores)\n\n" + tab_escala + "\n")
+            print(tab_escala)
     print(md)
     grafico(tabela, os.path.join(RAIZ, "grafico.png"))
 
