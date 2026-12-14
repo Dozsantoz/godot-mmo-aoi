@@ -1,0 +1,12 @@
+; Projeto Godot 4 sem cena principal: servidor e bots rodam como scripts de SceneTree.
+config_version=5
+
+[application]
+
+config/name="godot-mmo-aoi"
+config/features=PackedStringArray("4.8")
+run/low_processor_mode=false
+
+[physics]
+
+common/physics_ticks_per_second=20
