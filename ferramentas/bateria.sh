@@ -23,13 +23,14 @@ declare -a ETAPAS=(
   "4-aoi            --formato=bin  --lote=1 --aoi=1 --freq=0 --delta=0"
   "5-freq-distancia --formato=bin  --lote=1 --aoi=1 --freq=1 --delta=0"
   "6-delta          --formato=bin  --lote=1 --aoi=1 --freq=1 --delta=1"
+  "7-canal-celula   --formato=bin  --lote=1 --aoi=1 --freq=1 --delta=1 --canal=1 --celula=25"
 )
 
 mkdir -p "$SAIDA"
 {
-  echo "cpu: $(lscpu | sed -n 's/^Model name: *//p')"
+  echo "cpu: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
   echo "threads: $(nproc)"
-  echo "ram_gb: $(free -g | awk '/^Mem:/{print $2}')"
+  echo "ram_gb: $(awk '/MemTotal/{printf "%.0f", $2/1048576}' /proc/meminfo)"
   echo "godot: $("$GODOT" --headless --version 2>/dev/null | tail -1)"
   echo "jogadores: $N"
   echo "nucleos_servidor: $NUCLEOS_SERVIDOR  nucleos_bots: $NUCLEOS_BOTS"
